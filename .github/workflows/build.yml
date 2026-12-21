@@ -1,0 +1,32 @@
+name: Build PhotoRescue.exe
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the website address
+        shell: pwsh
+        run: if (Select-String -Path site.txt -Pattern "YOUR-SITE" -Quiet) { throw "Put your Vercel address in site.txt first" }
+      - name: Get PhotoRec and its source code
+        shell: pwsh
+        run: |
+          curl.exe -fL -o testdisk.zip https://www.cgsecurity.org/testdisk-7.2.win64.zip
+          curl.exe -fL -o testdisk-7.2.tar.bz2 https://www.cgsecurity.org/testdisk-7.2.tar.bz2
+          if ((Get-FileHash testdisk.zip).Hash -ne "e97e203ce77b6b1a3a37d01beccf069dc6c4632b579ffbb82ae739cdda229f38") { throw "PhotoRec download does not match" }
+          if ((Get-FileHash testdisk-7.2.tar.bz2).Hash -ne "f8343be20cb4001c5d91a2e3bcd918398f00ae6d8310894a5a9f2feb813c283f") { throw "Source download does not match" }
+          Expand-Archive testdisk.zip .
+          Rename-Item testdisk-7.2 testdisk
+      - name: Build one file
+        run: |
+          pip install flask pillow pyinstaller
+          pyinstaller --onefile --noconsole --uac-admin --name PhotoRescue --add-data "testdisk;testdisk" --add-data "site.txt;." app.py
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v0.1.${{ github.run_number }} dist/PhotoRescue.exe testdisk-7.2.tar.bz2 testdisk/COPYING.txt --title "PhotoRescue 0.1.${{ github.run_number }}" --notes "Includes PhotoRec 7.2 (GPL v2+) by Christophe Grenier. Its source and licence are attached."

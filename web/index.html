@@ -17,8 +17,8 @@ button,a.btn,select,input{font:inherit;color:var(--ink);cursor:pointer;border-ra
 option{background:var(--bg)}button:disabled{opacity:.4}
 .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:18px 0}
 progress{width:min(520px,100%);height:14px;accent-color:var(--go)}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:28px}
-#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#ffffff10}
+#grid,#live{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:28px}
+#grid img,#live img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#ffffff10}
 ol{display:flex;flex-wrap:wrap;gap:30px;justify-content:center;padding:0;margin:70px 0 0;list-style-position:inside;color:var(--soft)}
 summary{cursor:pointer;color:var(--soft);margin-top:34px}
 #demoBar{background:#ffffff14;padding:8px}
@@ -40,7 +40,7 @@ summary{cursor:pointer;color:var(--soft);margin-top:34px}
   <div class="row"><select id="drive" aria-label="Memory card"></select><button id="refresh">Refresh</button></div>
   <button class="big" id="scan">Scan</button>
 </section>
-<section id="busy" hidden><progress id="bar" max="100" aria-label="Scan progress"></progress><div class="row"><button class="link" id="cancel">Cancel</button></div></section>
+<section id="busy" hidden><progress id="bar" max="100" aria-label="Scan progress"></progress><div class="row"><button class="link" id="cancel">Cancel</button></div><div id="live"></div></section>
 <section id="result" hidden>
   <a class="btn big" id="dl" hidden></a>
   <div class="row"><button id="all">Show all photos</button><label>From <input type="date" id="start"></label><label>To <input type="date" id="end"></label></div>
@@ -95,8 +95,9 @@ const DEMO=(()=>{
       if(!started)return R({state:'idle',error:'',found:0,percent:0,eta:''});
       const f=Math.min(1,(Date.now()-started)/9000);
       if(f>=1)return R({state:'done',found:24,percent:100,eta:''});
-      return R({state:'scanning',found:Math.floor(f*24),percent:Math.floor(f*100),eta:`about ${Math.max(1,Math.ceil(9*(1-f)))} sec left`});
+      return R({state:'scanning',found:Math.floor(f*24),percent:Math.floor(f*100),eta:`about ${Math.max(1,Math.ceil(9*(1-f)))} sec left`,elapsed:Math.floor((Date.now()-started)/1000)});
     }
+    if(p==='/photos'&&q.includes('live'))return R(names.slice(0,started?Math.floor(Math.min(1,(Date.now()-started)/9000)*24):0));
     if(p==='/photos')return R(pick(q));
     if(p.startsWith('/thumb/'))return R(await draw(names.indexOf(p.slice(7))));
     if(p==='/quit')return R({ok:true});
@@ -116,13 +117,27 @@ async function drives(){
   if(!list.length)$('drive').add(new Option('No card found',''));
   $('scan').disabled=!list.length;
 }
+const shown=new Set(), mmss=t=>`${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;
+async function live(){
+  const names=await (await api('/photos?start=all&live=1')).json();
+  for(const n of names){
+    if(shown.has(n))continue;
+    shown.add(n);const i=new Image();i.alt='Found photo';i.dataset.name=n;$('live').prepend(i);lazy.observe(i);
+  }
+  while($('live').children.length>48)$('live').lastChild.remove();
+}
 async function poll(){
   let s;try{s=await (await api('/status')).json()}catch{return lost()}
+  if(s.state!=='scanning'){shown.clear();$('live').replaceChildren()}
   if(s.state==='scanning'){
-    view('busy','Looking for your photos',`${s.found} found so far${s.eta?', '+s.eta:''}. Leave the card plugged in.`);
+    view('busy','Looking for your photos',(s.found?`${s.found} found so far${s.eta?', '+s.eta:''}`:'Reading your card')+` · ${mmss(s.elapsed||0)}. Leave the card plugged in.`);
+    live().catch(()=>{});
     if(s.percent)$('bar').value=s.percent;else $('bar').removeAttribute('value');
     setTimeout(poll,2000);
-  }else if(s.state==='done'){view('result','Here they are','');showAll()}
+  }else if(s.state==='done'){
+    if(!s.found){view('pick','No photos were recovered','This card looks empty, or its old photos were overwritten. Nothing was saved to your computer.');drives()}
+    else{view('result','Here they are','');showAll()}
+  }
   else{view('pick','Plug in your card',s.error||"Don't take new photos on it until you're done.");drives()}
 }
 const lazy=new IntersectionObserver(items=>items.forEach(async e=>{

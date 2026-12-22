@@ -1,4 +1,4 @@
-"""Photo Rescue: a local web page around PhotoRec. Windows only; run as administrator."""
+"""Photo Rescue by Meer Khan: the helper that runs PhotoRec for the website. Windows only; run as administrator."""
 import atexit, ctypes, io, os, secrets, shutil, re, string, subprocess, sys, tempfile, threading, time, webbrowser, zipfile
 from datetime import date, datetime
 from pathlib import Path

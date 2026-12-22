@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Photo Rescue: get deleted photos back</title>
+<meta name="author" content="Meer Khan">
+<style>
+:root{--bg:#1a0f15;--ink:#fff3f5;--soft:#d5b3bd;--go:#ff4d77;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(90% 60% at 50% 0,#7a1f3d,var(--bg) 75%) no-repeat,var(--bg);min-height:100vh;color:var(--ink);font:18px/1.6 "Segoe UI",system-ui,sans-serif;text-align:center}
+nav{padding:22px;font:600 1.3rem Georgia,serif}
+main{max-width:980px;margin:0 auto;padding:6vh 22px 60px}
+h1{font:400 clamp(2.6rem,7vw,5rem)/1.05 Georgia,serif;margin:0 0 18px}
+p{color:var(--soft);max-width:34em;margin:0 auto 24px}
+button,a.btn,select,input{font:inherit;color:var(--ink);cursor:pointer;border-radius:99px;border:1px solid #ffffff33;background:#ffffff10;padding:12px 22px;text-decoration:none}
+.big{display:inline-block;background:var(--go);border:0;font-weight:600;font-size:1.3rem;padding:18px 52px;color:#1a0f15}
+.link{border:0;background:none;color:#ff9db4;text-decoration:underline}
+option{background:var(--bg)}button:disabled{opacity:.4}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:18px 0}
+progress{width:min(520px,100%);height:14px;accent-color:var(--go)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:28px}
+#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#ffffff10}
+ol{display:flex;flex-wrap:wrap;gap:30px;justify-content:center;padding:0;margin:70px 0 0;list-style-position:inside;color:var(--soft)}
+summary{cursor:pointer;color:var(--soft);margin-top:34px}
+#demoBar{background:#ffffff14;padding:8px}
+</style>
+<nav>Photo Rescue <small style="font:400 .85rem 'Segoe UI',sans-serif;color:var(--soft)">by Meer Khan</small></nav>
+<p id="demoBar" hidden style="margin:0">Demo mode: sample pictures, nothing is scanned. <button class="link" id="exitDemo">Exit demo</button></p>
+<main>
+<h1 id="title">Deleted your photos?</h1>
+<p id="msg" role="status">Get them back from your memory card. Your photos never leave your computer.</p>
+<section id="connect">
+  <button class="big" id="go">Scan my card</button>
+  <div id="help" hidden><div class="row"><a class="btn" href="https://github.com/meerkh4n/photo-rescue/releases/latest/download/PhotoRescue.exe">Download PhotoRescue for Windows</a></div></div>
+  <div class="row"><button id="demoBtn">Try the demo</button></div>
+  <ol><li>Download and open PhotoRescue</li><li>Plug in your card</li><li>Scan and download</li></ol>
+  <details><summary>Is the download safe?</summary>
+  <p>PhotoRescue only reads your memory card and saves the photos it finds to a temporary folder on your own computer. Nothing is uploaded. Windows may say "unknown publisher" because I haven't paid for a code-signing certificate yet: click More info, then Run anyway. The code is open, so you can read every line on <a href="https://github.com/meerkh4n/photo-rescue" style="color:inherit">GitHub</a>.</p></details>
+</section>
+<section id="pick" hidden>
+  <div class="row"><select id="drive" aria-label="Memory card"></select><button id="refresh">Refresh</button></div>
+  <button class="big" id="scan">Scan</button>
+</section>
+<section id="busy" hidden><progress id="bar" max="100" aria-label="Scan progress"></progress><div class="row"><button class="link" id="cancel">Cancel</button></div></section>
+<section id="result" hidden>
+  <a class="btn big" id="dl" hidden></a>
+  <div class="row"><button id="all">Show all photos</button><label>From <input type="date" id="start"></label><label>To <input type="date" id="end"></label></div>
+  <button class="link" id="again">Scan another card</button>
+  <div id="grid"></div>
+</section>
+<button class="link" id="quit" hidden>Close PhotoRescue</button>
+<p><small>Made by <a href="https://github.com/meerkh4n" style="color:inherit">Meer Khan</a>. Data recovery by <a href="https://www.cgsecurity.org/wiki/PhotoRec" style="color:inherit">PhotoRec</a> (GPL), © Christophe Grenier.</small></p>
+</main>
+<script>
+const API='http://127.0.0.1:5000', $=id=>document.getElementById(id);
+let token='', latest='';
+const DEMO=(()=>{
+  const names=[...Array(24)].map((_,i)=>`demo-${String(i+1).padStart(2,'0')}.jpg`);
+  const dates=names.map((_,i)=>i<12?'2026-12-12':i<20?'2026-12-14':null);
+  let started=0;
+  const R=(data,ok=true)=>({ok,json:async()=>data,blob:async()=>data});
+  const pick=q=>{const p=new URLSearchParams(q),s=p.get('start'),e=p.get('end');return names.filter((_,i)=>s==='all'||(dates[i]&&dates[i]>=s&&dates[i]<=e))};
+  const draw=i=>new Promise(res=>{
+    const c=document.createElement('canvas');c.width=480;c.height=360;const x=c.getContext('2d'),h=(i*47)%360;
+    const g=x.createLinearGradient(0,0,0,360);g.addColorStop(0,`hsl(${h},70%,65%)`);g.addColorStop(1,`hsl(${h+40},80%,85%)`);
+    x.fillStyle=g;x.fillRect(0,0,480,360);
+    x.fillStyle='#fff9';x.beginPath();x.arc(80+(i*53)%320,80+(i*29)%60,34,0,7);x.fill();
+    x.fillStyle=`hsl(${h+180},35%,30%)`;x.beginPath();x.moveTo(0,360);x.lineTo(0,250+(i%4)*14);
+    x.quadraticCurveTo(160,170+(i%5)*12,300,250);x.quadraticCurveTo(400,290,480,230);x.lineTo(480,360);x.fill();
+    x.fillStyle='#0008';x.font='600 20px sans-serif';x.fillText('DEMO',14,30);
+    c.toBlob(res,'image/jpeg',.85)});
+  const crc=(()=>{const t=[...Array(256)].map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c>>>0});
+    return b=>{let c=-1;for(const v of b)c=t[(c^v)&255]^(c>>>8);return(c^-1)>>>0}})();
+  async function zip(q){  // a plain, uncompressed zip file
+    const parts=[],central=[],enc=new TextEncoder(),list=pick(q);let off=0,size=0;
+    for(const n of list){
+      const data=new Uint8Array(await (await draw(names.indexOf(n))).arrayBuffer()),nm=enc.encode(n),c=crc(data);
+      const lh=new DataView(new ArrayBuffer(30));
+      lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,c,true);lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);lh.setUint16(26,nm.length,true);
+      parts.push(lh,nm,data);
+      const ch=new DataView(new ArrayBuffer(46));
+      ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,c,true);ch.setUint32(20,data.length,true);ch.setUint32(24,data.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+      central.push(ch,nm);off+=30+nm.length+data.length;size+=46+nm.length;
+    }
+    const end=new DataView(new ArrayBuffer(22));
+    end.setUint32(0,0x06054b50,true);end.setUint16(8,list.length,true);end.setUint16(10,list.length,true);end.setUint32(12,size,true);end.setUint32(16,off,true);
+    return new Blob([...parts,...central,end],{type:'application/zip'});
+  }
+  async function call(path){
+    const [p,q='']=path.split('?');
+    if(p==='/token')return R({token:'demo'});
+    if(p==='/drives')return R([{letter:'D',size:32e9}]);
+    if(p==='/scan'){started=Date.now();return R({ok:true})}
+    if(p==='/cancel'){started=0;return R({ok:true})}
+    if(p==='/status'){
+      if(!started)return R({state:'idle',error:'',found:0,percent:0,eta:''});
+      const f=Math.min(1,(Date.now()-started)/9000);
+      if(f>=1)return R({state:'done',found:24,percent:100,eta:''});
+      return R({state:'scanning',found:Math.floor(f*24),percent:Math.floor(f*100),eta:`about ${Math.max(1,Math.ceil(9*(1-f)))} sec left`});
+    }
+    if(p==='/photos')return R(pick(q));
+    if(p.startsWith('/thumb/'))return R(await draw(names.indexOf(p.slice(7))));
+    if(p==='/quit')return R({ok:true});
+    return R({},false);
+  }
+  return {call,zip,_pick:pick,_crc:crc};
+})();
+let demo=false;
+const api=(path,opt={})=>demo?DEMO.call(path):fetch(API+path,{targetAddressSpace:'loopback',...opt});
+const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json','X-Token':token},body:JSON.stringify(body||{})});
+function view(name,title,msg){$('quit').hidden=name==='connect';for(const s of ['connect','pick','busy','result'])$(s).hidden=s!==name;$('title').textContent=title;$('msg').textContent=msg}
+const lost=()=>{view('connect','Open PhotoRescue first','Download it once, double-click it and click Yes, then press the button again. If your browser asks to access apps on this device, choose Allow.');$('help').hidden=false};
+async function connect(){try{token=(await (await api('/token')).json()).token;await poll()}catch{lost()}}
+async function drives(){
+  const list=await (await api('/drives')).json();
+  $('drive').replaceChildren(...list.map(d=>new Option(`Memory card ${d.letter}: (${(d.size/1e9).toFixed(1)} GB)`,d.letter)));
+  if(!list.length)$('drive').add(new Option('No card found',''));
+  $('scan').disabled=!list.length;
+}
+async function poll(){
+  let s;try{s=await (await api('/status')).json()}catch{return lost()}
+  if(s.state==='scanning'){
+    view('busy','Looking for your photos',`${s.found} found so far${s.eta?', '+s.eta:''}. Leave the card plugged in.`);
+    if(s.percent)$('bar').value=s.percent;else $('bar').removeAttribute('value');
+    setTimeout(poll,2000);
+  }else if(s.state==='done'){view('result','Here they are','');showAll()}
+  else{view('pick','Plug in your card',s.error||"Don't take new photos on it until you're done.");drives()}
+}
+const lazy=new IntersectionObserver(items=>items.forEach(async e=>{
+  if(!e.isIntersecting)return;
+  lazy.unobserve(e.target);
+  const r=await api('/thumb/'+e.target.dataset.name);
+  if(r.ok)e.target.src=URL.createObjectURL(await r.blob());
+}),{rootMargin:'300px'});
+async function load(q){
+  latest=q;$('dl').hidden=true;lazy.disconnect();$('grid').replaceChildren();
+  const names=await (await api('/photos?'+q)).json();
+  if(q!==latest)return;
+  $('grid').replaceChildren(...names.map(n=>{const i=new Image();i.alt='Recovered photo';i.dataset.name=n;lazy.observe(i);return i}));
+  $('msg').textContent=names.length?`${names.length} photos.`:'No photos in these dates. Try Show all photos.';
+  $('dl').href=`${API}/download?${q}`;$('dl').textContent=`Download ${names.length} photos`;$('dl').hidden=!names.length;
+}
+function showAll(){$('start').value=$('end').value='';load('start=all')}
+function byDate(){
+  const a=$('start').value,b=$('end').value;
+  if(!a||!b)return;
+  if(a>b){$('msg').textContent='The end date must be on or after the start date.';return}
+  load(`start=${a}&end=${b}`);
+}
+$('go').onclick=connect;
+$('demoBtn').onclick=()=>{demo=true;$('demoBar').hidden=false;connect()};
+$('exitDemo').onclick=()=>{demo=false;$('demoBar').hidden=true;view('connect','Deleted your photos?','Get them back from your memory card. Your photos never leave your computer.')};
+$('dl').onclick=async e=>{
+  if(!demo)return;e.preventDefault();
+  const a=document.createElement('a');a.href=URL.createObjectURL(await DEMO.zip(latest));a.download='demo_photos.zip';a.click();
+};
+$('refresh').onclick=drives;$('all').onclick=showAll;
+$('start').onchange=$('end').onchange=byDate;
+$('scan').onclick=async()=>{
+  $('scan').disabled=true;
+  const r=await post('/scan',{letter:$('drive').value});
+  $('scan').disabled=false;
+  if(r.ok)poll();else $('msg').textContent=(await r.json()).error;
+};
+$('quit').onclick=async()=>{await post('/quit');view('connect','All closed','You can close this tab.')};
+$('cancel').onclick=()=>post('/cancel');
+$('again').onclick=()=>{view('pick','Plug in your card','');drives()};
+</script>
+</html>

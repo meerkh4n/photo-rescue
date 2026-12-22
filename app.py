@@ -48,7 +48,7 @@ def date_taken(path):
 
 def recovered():
     folder = job["folder"]
-    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg")) if folder else []
+    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in (".jpg", ".jpeg") and not re.match(r"t\d", p.name)) if folder else []
 
 
 def matching(start, end):
@@ -71,7 +71,7 @@ def disk_number(letter):
 
 def update_progress():
     """PhotoRec names each file after the sector it was found at (f0251584.jpg)."""
-    found = [int(m[1]) for p in recovered() if (m := re.match(r"[ft](\d+)", p.name))]
+    found = [int(m[1]) for p in recovered() if (m := re.match(r"f(\d+)", p.name))]
     if not found or not job["sectors"]:
         return
     done = min(max(found) / job["sectors"], 0.99)
@@ -173,7 +173,8 @@ def scan():
 @app.get("/status")
 def status():
     return jsonify(state=job["state"], error=job["error"], found=len(recovered()),
-                   percent=job["percent"], eta=job["eta"])
+                   percent=job["percent"], eta=job["eta"],
+                   elapsed=int(time.time() - job.get("started", time.time())) if job["state"] == "scanning" else 0)
 
 
 @app.post("/cancel")
@@ -184,7 +185,12 @@ def cancel():
 
 @app.get("/photos")
 def photos():
-    paths = matching(request.args.get("start"), request.args.get("end"))
+    if request.args.get("live"):  # photos found so far; skip files PhotoRec is still writing
+        now = time.time()
+        done = [p for p in recovered() if now - p.stat().st_mtime > 3]
+        paths = sorted(done, key=lambda p: p.stat().st_mtime)
+    else:
+        paths = matching(request.args.get("start"), request.args.get("end"))
     return jsonify([p.relative_to(job["folder"]).as_posix() for p in paths] if paths else [])
 
 
